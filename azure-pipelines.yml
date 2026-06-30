@@ -1,0 +1,85 @@
+# =========================================================================
+# CI BUILD PIPELINE
+# Triggered on every push to main. Stages:
+#   1. Build      -> mvn clean test package (compiles + runs unit tests)
+#   2. DockerBuildPush -> builds the Docker image and pushes it to ACR
+#   3. PublishArtifacts -> publishes the ARM templates so the Release
+#                           pipeline can pick them up and deploy QA/Prod
+# =========================================================================
+
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  mavenPomFile: 'pom.xml'
+  imageRepository: 'devops-demo'
+  dockerfilePath: '$(Build.SourcesDirectory)/Dockerfile'
+  # Name of the Docker Registry service connection you create in
+  # Project Settings -> Service connections, pointing at your ACR
+  acrServiceConnection: 'acr-service-connection'
+  tag: '$(Build.BuildId)'
+
+stages:
+  - stage: Build
+    displayName: 'Build & Test (Maven)'
+    jobs:
+      - job: MavenBuild
+        displayName: 'mvn clean test package'
+        steps:
+          - task: JavaToolInstaller@0
+            inputs:
+              versionSpec: '17'
+              jdkArchitectureOption: 'x64'
+              jdkSourceOption: 'PreInstalled'
+
+          - task: Maven@3
+            displayName: 'Maven build and unit tests'
+            inputs:
+              mavenPomFile: '$(mavenPomFile)'
+              goals: 'clean package'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              javaHomeOption: 'JDKVersion'
+              jdkVersionOption: '1.17'
+
+          - publish: '$(Build.SourcesDirectory)'
+            artifact: 'source'
+
+  - stage: DockerBuildPush
+    displayName: 'Build & Push Image to ACR'
+    dependsOn: Build
+    jobs:
+      - job: DockerBuildAndPush
+        steps:
+          - download: current
+            artifact: 'source'
+
+          - task: Docker@2
+            displayName: 'Build and push image to ACR'
+            inputs:
+              containerRegistry: '$(acrServiceConnection)'
+              repository: '$(imageRepository)'
+              command: 'buildAndPush'
+              Dockerfile: '$(Pipeline.Workspace)/source/Dockerfile'
+              buildContext: '$(Pipeline.Workspace)/source'
+              tags: |
+                $(tag)
+                latest
+
+  - stage: PublishArtifacts
+    displayName: 'Publish ARM Templates'
+    dependsOn: DockerBuildPush
+    jobs:
+      - job: PublishManifests
+        steps:
+          - download: current
+            artifact: 'source'
+
+          # This is what the Release pipeline consumes as its artifact source
+          - publish: '$(Pipeline.Workspace)/source/arm-templates'
+            artifact: 'arm-templates'
