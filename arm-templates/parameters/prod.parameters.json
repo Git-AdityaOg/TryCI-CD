@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "webAppName": { "value": "devops-demo-prod" },
+    "appServicePlanName": { "value": "devops-demo-prod-plan" },
+    "sku": { "value": "P1v3" },
+    "acrLoginServer": { "value": "<your-acr-name>.azurecr.io" },
+    "imageName": { "value": "devops-demo" },
+    "imageTag": { "value": "latest" },
+    "acrUsername": { "value": "<set-via-pipeline-variable-group>" },
+    "acrPassword": { "value": "<set-via-pipeline-variable-group>" }
+  }
+}
